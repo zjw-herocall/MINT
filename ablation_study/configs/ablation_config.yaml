@@ -1,0 +1,149 @@
+
+# ============================================
+# Experiment Settings
+# ============================================
+EXPERIMENT_NAME: "core_component_ablation"
+DESCRIPTION: "Core structural ablation study - Evaluating the individual contributions of Missingness Stream, Continuous-Time Dynamics, Prompt Alignment, and Mechanism Bottleneck"
+
+# Random seed (shared across all variants)
+SEED: 42
+
+# ============================================
+# Data Configuration
+# ============================================
+DATA:
+  root_path: "dataset/ces"
+  seq_len: 180  # Input sequence length (days)
+  pred_len: 1    # Prediction length
+  batch_size: 64
+
+# ============================================
+# Model Configuration
+# ============================================
+MODEL:
+  llm_model: "BERT"        
+  llm_dim: 768             
+  llm_layers: 2            
+  d_model: 512             
+  d_ff: 1024               
+  dropout: 0.3             
+  vf_hidden: 128           
+  cde_type: "dual"         
+
+# ============================================
+# Training Configuration (identical across all variants)
+# ============================================
+TRAINING:
+  learning_rate: 1e-4
+  num_epochs: 30
+  patience: 10              
+  min_epochs: 5             
+  early_stop_metric: "val_mae"  
+  use_amp: true           
+  grad_clip: 1.0            
+  
+  # Loss function configuration
+  loss_type: "huber"      
+  variance_loss_weight: 1.0 
+  delta_loss_weight: 0.5    
+  # Output constraints
+  bound_score_output: true
+  score_min: 0.0
+  score_max: 12.0
+  eval_use_midpoint_mapping: true  
+
+# ============================================
+# Target Configuration
+# ============================================
+TARGET:
+  mode: "score"            
+  use_user_embedding: true 
+  user_emb_dim: 32         
+
+# ============================================
+# Prompt Configuration
+# ============================================
+PROMPT:
+  use_dynamic_prompt: true  
+
+# ============================================
+# Ablation Variant Definitions (Group 1 - Core Structural Ablations)
+# ============================================
+ABLATION_VARIANTS:
+  # 1. Full MINT 
+  - id: "full_mint"
+    name: "Full MINT"
+    description: "Full model incorporating all core components"
+    removed_component: "—"
+    
+  # 2. A1: w/o Missingness Stream
+  - id: "A1_no_missingness_stream"
+    name: "w/o Missingness Stream"
+    description: |
+      Remove the missingness stream encoder e_m(i) = MLP_m([m_i || rho_i])
+      Retain: value stream, time encoding, Neural CDE, prompt, mechanism bottleneck, personalization
+      Fairness consideration: Keep the dimensionality of the value stream unchanged rather than reducing dimensions to "save" parameters
+    removed_component: "missingness branch"
+    main_text: true  # Reported in the main results table
+    
+  # 3. A2: w/o Dual-Stream Decoupling (Supplementary Material)
+  - id: "A2_no_dual_stream_decoupling"
+    name: "w/o Dual-Stream Decoupling"
+    description: |
+      Replace dual-stream decoupling with single-stream early fusion
+      e_single(i) = W_single[(x_i ⊙ m_i) || m_i || rho_i]
+      Retain: time encoding, prompt, mechanism bottleneck, personalization
+    removed_component: "dual-stream decoupling"
+    
+  # 4. A3: w/o Continuous-Time Dynamics
+  - id: "A3_no_continuous_time_dynamics"
+    name: "w/o Continuous-Time Dynamics"
+    description: |
+      Replace Neural CDE with a 2-layer GRU
+      Retain: dual-stream input, value stream, missingness stream, prompt, mechanism bottleneck, personalization
+      Fairness consideration: Set GRU hidden size = d_model and keep subsequent mapping layers unchanged
+    removed_component: "Neural CDE"
+    main_text: true  # Reported in the main results table
+    
+  # 5. A4: w/o Prompt Alignment
+  - id: "A4_no_prompt_alignment"
+    name: "w/o Prompt Alignment"
+    description: |
+      Remove prompt generation and tokenization
+      Directly use E_ts as the LLM input
+      Retain: dual-stream architecture, Neural CDE, mechanism bottleneck, personalization
+      
+    removed_component: "prompt pathway"
+    
+  # 6. A5: w/o Mechanism Bottleneck
+  - id: "A5_no_mechanism_bottleneck"
+    name: "w/o Mechanism Bottleneck"
+    description: |
+      Replace the 3D mechanism bottleneck with a simple MLP regression head
+      y_hat = MLP(h_last)
+      Retain: dual-stream architecture, Neural CDE, prompt, personalization
+    removed_component: "3D mechanism layer"
+    
+
+# ============================================
+# Evaluation Metrics
+# ============================================
+METRICS:
+  primary:
+    - "MAE"        
+    - "CCC"        
+    - "Spearman_rho"  
+    
+  stratification:
+    missingness_levels:
+      low: "< 0.3"    
+      medium: "0.3-0.6" 
+      high: "> 0.6"   
+
+# ============================================
+# Output Configuration
+# ============================================
+OUTPUT:
+  checkpoints_dir: "./ablation_study/checkpoints"
+  results_dir: "./ablation_study/results"
+  plot_format: "pdf"
